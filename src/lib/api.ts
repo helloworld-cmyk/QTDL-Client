@@ -48,12 +48,42 @@ export async function uploadDataset(input: UploadInput): Promise<IngestionRespon
   return data;
 }
 
-/** GET /uploads — metadata of ingested files, optionally filtered by source. */
-export async function listUploads(source?: string): Promise<FileMetadata[]> {
-  const { data } = await api.get<FileMetadata[]>("/uploads", {
-    params: source ? { source } : undefined,
+/** Default page size for the paginated server inventory. */
+export const UPLOADS_PAGE_SIZE = 50;
+
+export interface ListUploadsParams {
+  source?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface UploadPage {
+  items: FileMetadata[];
+  /** Total matching rows on the server, from the X-Total-Count header. */
+  total: number;
+}
+
+/**
+ * GET /uploads — metadata of ingested files, newest first.
+ *
+ * Passing `limit`/`offset` paginates; omitting both returns the full list. The server
+ * exposes the total matching count in the `X-Total-Count` header (falling back to the
+ * page length on older servers).
+ */
+export async function listUploads(params: ListUploadsParams = {}): Promise<UploadPage> {
+  const query: Record<string, string | number> = {};
+  if (params.source) query.source = params.source;
+  if (typeof params.limit === "number") query.limit = params.limit;
+  if (typeof params.offset === "number") query.offset = params.offset;
+
+  const response = await api.get<FileMetadata[]>("/uploads", {
+    params: Object.keys(query).length ? query : undefined,
   });
-  return data;
+
+  const header = response.headers["x-total-count"];
+  const parsed = typeof header === "string" ? Number(header) : Number.NaN;
+  const total = Number.isFinite(parsed) ? parsed : response.data.length;
+  return { items: response.data, total };
 }
 
 /** GET /readyz — public readiness probe (200 ok / 503 unavailable). */

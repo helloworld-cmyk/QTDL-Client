@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
-import { SOURCES, type Source } from "@/lib/types";
-import { useSettingsStore } from "@/store/settings";
+import { SOURCES } from "@/lib/types";
+import { useSettingsStore, type SourceSelection } from "@/store/settings";
 import { Button, inputClass, labelClass } from "@/components/ui";
 import { InfoIcon, LockIcon, XIcon } from "@/components/icons";
 
@@ -107,8 +107,11 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
                 id="settings-source"
                 className={inputClass}
                 value={defaultSource}
-                onChange={(event) => setDefaultSource(event.target.value as Source)}
+                onChange={(event) =>
+                  setDefaultSource(event.target.value as SourceSelection)
+                }
               >
+                <option value="">No default — choose per upload</option>
                 {SOURCES.map((source) => (
                   <option key={source} value={source}>
                     {source}

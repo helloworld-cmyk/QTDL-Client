@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useServerUploads } from "@/hooks/useServerUploads";
+import { useSentinel } from "@/hooks/useSentinel";
 import { useSettingsStore } from "@/store/settings";
 import { SOURCES } from "@/lib/types";
 import { cn } from "@/lib/cn";
@@ -16,17 +17,24 @@ import {
   SpinnerIcon,
 } from "@/components/icons";
 
-const MAX_ROWS = 100;
-
 export function ServerInventory() {
   const hasKey = useSettingsStore((state) => state.apiKey.trim().length > 0);
   const [filter, setFilter] = useState("");
 
   const query = useServerUploads(filter);
-  const items = query.data ?? [];
+  const pages = query.data?.pages ?? [];
+  const items = pages.flatMap((page) => page.items);
+  const total = pages[0]?.total ?? items.length;
   const totalBytes = items.reduce((sum, meta) => sum + (meta.size_bytes ?? 0), 0);
-  const limited = items.slice(0, MAX_ROWS);
   const error = query.error ? toApiError(query.error) : null;
+  const hasMore = query.hasNextPage;
+  const partial = items.length < total;
+
+  const loadMore = () => {
+    if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+  };
+
+  const sentinelRef = useSentinel<HTMLLIElement>(loadMore, hasMore, items.length);
 
   return (
     <Card>
@@ -34,7 +42,11 @@ export function ServerInventory() {
         title="Server inventory"
         subtitle={
           hasKey
-            ? `${items.length} file${items.length === 1 ? "" : "s"} · ${formatBytes(totalBytes)}`
+            ? query.isSuccess
+              ? `${partial ? `${items.length} of ${total}` : total} file${
+                  total === 1 ? "" : "s"
+                } · ${formatBytes(totalBytes)}`
+              : "Loading ingested files…"
             : "Authentication required"
         }
         icon={<ServerIcon className="h-4 w-4" />}
@@ -102,7 +114,7 @@ export function ServerInventory() {
       ) : (
         <>
           <ul className="divide-y divide-border">
-            {limited.map((meta) => (
+            {items.map((meta) => (
               <li key={meta.file_id} className="px-4 py-2.5">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -124,11 +136,26 @@ export function ServerInventory() {
                 </div>
               </li>
             ))}
+            {hasMore ? <li ref={sentinelRef} aria-hidden="true" className="h-px" /> : null}
           </ul>
-          {items.length > MAX_ROWS ? (
-            <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground">
-              Showing the first {MAX_ROWS} of {items.length} files.
-            </p>
+          {hasMore ? (
+            <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-2.5">
+              <p className="text-xs text-muted-foreground">
+                Showing {items.length} of {total} files.
+              </p>
+              <Button
+                variant="secondary"
+                onClick={loadMore}
+                disabled={query.isFetchingNextPage}
+              >
+                {query.isFetchingNextPage ? (
+                  <SpinnerIcon className="h-4 w-4" />
+                ) : (
+                  <RefreshIcon className="h-4 w-4" />
+                )}
+                Load more
+              </Button>
+            </div>
           ) : null}
         </>
       )}

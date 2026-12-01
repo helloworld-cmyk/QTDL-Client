@@ -1,25 +1,42 @@
 "use client";
 
+import { useState } from "react";
 import { useQueueStore } from "@/store/queue";
+import { useSentinel } from "@/hooks/useSentinel";
 import { UploadRow } from "@/components/UploadRow";
 import { Button, Card, CardHeader } from "@/components/ui";
-import { PauseIcon, PlayIcon, ServerIcon, TrashIcon } from "@/components/icons";
+import { PauseIcon, PlayIcon, RefreshIcon, ServerIcon, TrashIcon } from "@/components/icons";
+
+const PAGE_SIZE = 30;
 
 export function QueueList() {
   const items = useQueueStore((state) => state.items);
   const isPaused = useQueueStore((state) => state.isPaused);
   const setPaused = useQueueStore((state) => state.setPaused);
-  const clearFinished = useQueueStore((state) => state.clearFinished);
+  const retryFailed = useQueueStore((state) => state.retryFailed);
+  const clearSucceeded = useQueueStore((state) => state.clearSucceeded);
+
+  // The queue can grow to hundreds of rows; render a window and grow it as the sentinel
+  // scrolls into view so we never mount the whole list at once.
+  const [visible, setVisible] = useState(PAGE_SIZE);
 
   const active = items.filter((item) => item.status === "uploading").length;
   const pending = items.filter((item) => item.status === "queued").length;
   const duplicates = items.filter((item) => item.status === "duplicate").length;
-  const hasFinished = items.some((item) =>
-    ["verified", "duplicate", "error", "cancelled"].includes(item.status),
-  );
+  const failed = items.filter((item) => item.status === "error").length;
+  const succeeded = items.filter(
+    (item) => item.status === "verified" || item.status === "duplicate",
+  ).length;
+
+  const shown = items.slice(0, Math.min(visible, items.length));
+  const hasMore = visible < items.length;
+  const showMore = () => setVisible((value) => Math.min(value + PAGE_SIZE, items.length));
+  const sentinelRef = useSentinel<HTMLLIElement>(showMore, hasMore, shown.length);
 
   const subtitle = items.length
-    ? `${pending} queued · ${active} uploading${duplicates ? ` · ${duplicates} duplicate` : ""}`
+    ? `${pending} queued · ${active} uploading${duplicates ? ` · ${duplicates} duplicate` : ""}${
+        failed ? ` · ${failed} failed` : ""
+      }`
     : "No files queued yet";
 
   return (
@@ -39,9 +56,27 @@ export function QueueList() {
                 {isPaused ? <PlayIcon className="h-4 w-4" /> : <PauseIcon className="h-4 w-4" />}
                 <span className="hidden sm:inline">{isPaused ? "Resume" : "Pause"}</span>
               </Button>
-              <Button variant="ghost" onClick={clearFinished} disabled={!hasFinished}>
+              <Button
+                variant="ghost"
+                onClick={retryFailed}
+                disabled={!failed}
+                title="Retry every failed upload"
+              >
+                <RefreshIcon className="h-4 w-4" />
+                <span className="hidden sm:inline">
+                  Retry failed{failed ? ` (${failed})` : ""}
+                </span>
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={clearSucceeded}
+                disabled={!succeeded}
+                title="Remove verified files from the queue"
+              >
                 <TrashIcon className="h-4 w-4" />
-                <span className="hidden sm:inline">Clear done</span>
+                <span className="hidden sm:inline">
+                  Remove succeeded{succeeded ? ` (${succeeded})` : ""}
+                </span>
               </Button>
             </>
           ) : null
@@ -54,11 +89,24 @@ export function QueueList() {
           <p>Files you add appear here with live progress and verification results.</p>
         </div>
       ) : (
-        <ul className="space-y-2 p-3">
-          {items.map((item) => (
-            <UploadRow key={item.id} item={item} />
-          ))}
-        </ul>
+        <>
+          <ul className="space-y-2 p-3">
+            {shown.map((item) => (
+              <UploadRow key={item.id} item={item} />
+            ))}
+            {hasMore ? <li ref={sentinelRef} aria-hidden="true" className="h-px" /> : null}
+          </ul>
+          {hasMore ? (
+            <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-2.5">
+              <p className="text-xs text-muted-foreground">
+                Showing {shown.length} of {items.length} files.
+              </p>
+              <Button variant="secondary" onClick={showMore}>
+                Show more
+              </Button>
+            </div>
+          ) : null}
+        </>
       )}
     </Card>
   );

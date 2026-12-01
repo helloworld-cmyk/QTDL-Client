@@ -19,8 +19,10 @@ interface QueueState {
   isPaused: boolean;
   enqueue: (files: File[], options: EnqueueOptions) => void;
   retry: (id: string) => void;
+  retryFailed: () => void;
   cancel: (id: string) => void;
   remove: (id: string) => void;
+  clearSucceeded: () => void;
   clearFinished: () => void;
   clearAll: () => void;
   setPaused: (paused: boolean) => void;
@@ -143,6 +145,28 @@ export const useQueueStore = create<QueueState>((set, get) => {
       });
       pump();
     },
+    retryFailed: () => {
+      const failed = get().items.filter((item) => item.status === "error");
+      if (!failed.length) return;
+      const failedIds = new Set(failed.map((item) => item.id));
+      set((state) => ({
+        items: state.items.map((item) =>
+          failedIds.has(item.id)
+            ? {
+                ...item,
+                status: "queued" as const,
+                progress: 0,
+                loadedBytes: 0,
+                error: undefined,
+                httpStatus: undefined,
+                retryable: undefined,
+                finishedAt: undefined,
+              }
+            : item,
+        ),
+      }));
+      pump();
+    },
     cancel: (id) => {
       controllers.get(id)?.abort();
       const item = get().items.find((candidate) => candidate.id === id);
@@ -155,6 +179,12 @@ export const useQueueStore = create<QueueState>((set, get) => {
       controllers.delete(id);
       set((state) => ({ items: state.items.filter((item) => item.id !== id) }));
     },
+    clearSucceeded: () =>
+      set((state) => ({
+        items: state.items.filter(
+          (item) => item.status !== "verified" && item.status !== "duplicate",
+        ),
+      })),
     clearFinished: () =>
       set((state) => ({
         items: state.items.filter(
