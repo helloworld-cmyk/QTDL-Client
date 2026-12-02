@@ -10,9 +10,12 @@ import { todayIso } from "@/lib/format";
  * `dataset_key` per file. These helpers mirror the server's parsers so the review table
  * can preview exactly what the server will infer.
  *
- * NLDAS and USDM embed the observation date in the filename. NOAA CPC files do not: the
- * latest observation lives in the last data row, so for NOAA the date is read from the
- * tail of the file (mirrors `datasets/noaa/silver.py::read_daily_csv`/`read_enso_for`).
+ * NLDAS and USDM embed the observation date in the filename; USGS carries it in its crawl
+ * metadata. NOAA CPC files are a multi-file crawl snapshot, so every file of one crawl must
+ * share the same `source_date`. The server partitions Bronze by it as
+ * `ingest_date=<source_date>/` and only builds a snapshot when the manifest and every kept
+ * file land in the same partition, so NOAA defaults to the ingest date (today) instead of
+ * the latest observation inside each file. The observed date is still shown for reference.
  */
 
 export type DetectionConfidence = "detected" | "partial" | "unknown";
@@ -99,7 +102,7 @@ export function latestEnsoWeekDate(text: string): string {
   return "";
 }
 
-/** Read the tail of a NOAA file and return its latest observation date ("" if unreadable). */
+/** Read the tail of a NOAA file and return its latest observation date, for display only. */
 async function readNoaaDate(file: File, kind: "daily" | "enso"): Promise<string> {
   try {
     const blob = file.size > NOAA_TAIL_BYTES ? file.slice(file.size - NOAA_TAIL_BYTES) : file;
@@ -298,60 +301,64 @@ export async function detectFile(
   const noaaDaily = name.match(NOAA_DAILY_PATTERN);
   if (noaaDaily) {
     const indicator = noaaDaily[1].toLowerCase();
-    const sourceDate = await readNoaaDate(file, "daily");
+    const observed = await readNoaaDate(file, "daily");
+    const sourceDate = todayIso();
     return {
       source: "noaa",
-      sourceDate: sourceDate || todayIso(),
+      sourceDate,
       datasetKey: `noaa/${indicator}`,
       product: null,
       hour: null,
-      confidence: sourceDate ? "detected" : "partial",
-      note: sourceDate
-        ? `${indicator.toUpperCase()} · latest observation ${sourceDate}`
-        : "Could not read the last date — defaults to today",
+      confidence: "detected",
+      note: observed
+        ? `${indicator.toUpperCase()} · ingest ${sourceDate} (latest observation ${observed})`
+        : `${indicator.toUpperCase()} · ingest ${sourceDate}`,
     };
   }
 
   if (NOAA_ENSO_PATTERN.test(name)) {
-    const sourceDate = await readNoaaDate(file, "enso");
+    const observed = await readNoaaDate(file, "enso");
+    const sourceDate = todayIso();
     return {
       source: "noaa",
-      sourceDate: sourceDate || todayIso(),
+      sourceDate,
       datasetKey: "noaa/enso",
       product: null,
       hour: null,
-      confidence: sourceDate ? "detected" : "partial",
-      note: sourceDate
-        ? `ENSO · latest week ${sourceDate}`
-        : "Could not read the last week — defaults to today",
+      confidence: "detected",
+      note: observed
+        ? `ENSO · ingest ${sourceDate} (latest week ${observed})`
+        : `ENSO · ingest ${sourceDate}`,
     };
   }
 
   if (NOAA_FILE.test(name)) {
-    const sourceDate = await readNoaaDate(file, "daily");
+    const observed = await readNoaaDate(file, "daily");
+    const sourceDate = todayIso();
     return {
       source: "noaa",
-      sourceDate: sourceDate || todayIso(),
+      sourceDate,
       datasetKey: "",
       product: null,
       hour: null,
-      confidence: sourceDate ? "detected" : "partial",
-      note: sourceDate
-        ? `Latest observation ${sourceDate}`
-        : "Could not read the last date — defaults to today",
+      confidence: "detected",
+      note: observed
+        ? `NOAA · ingest ${sourceDate} (latest observation ${observed})`
+        : `NOAA · ingest ${sourceDate}`,
     };
   }
 
   if (USGS_FILE.test(name)) {
     const { date, note } = await readUsgsDate(file);
+    const sourceDate = todayIso();
     return {
       source: "usgs",
-      sourceDate: date || todayIso(),
+      sourceDate,
       datasetKey: "",
       product: null,
       hour: null,
-      confidence: date ? "detected" : "partial",
-      note: note || "Snapshot date — defaults to today",
+      confidence: "detected",
+      note: date ? `${note} · ingest ${sourceDate}` : `Ingest ${sourceDate}`,
     };
   }
 

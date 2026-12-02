@@ -36,18 +36,18 @@ export const useSettingsStore = create<SettingsState>()(
       baseUrl: DEFAULT_BASE_URL,
       apiKey: DEFAULT_API_KEY,
       defaultSource: "",
-      concurrency: 5,
+      concurrency: 10,
       hasHydrated: false,
       setBaseUrl: (baseUrl) => set({ baseUrl: baseUrl.trim() }),
       setApiKey: (apiKey) => set({ apiKey }),
       setDefaultSource: (defaultSource) => set({ defaultSource }),
       setConcurrency: (concurrency) =>
-        set({ concurrency: Math.min(5, Math.max(1, Math.round(concurrency) || 1)) }),
+        set({ concurrency: Math.min(10, Math.max(1, Math.round(concurrency) || 1)) }),
       markHydrated: () => set({ hasHydrated: true }),
     }),
     {
       name: "qtdl.settings",
-      version: 2,
+      version: 3,
       partialize: (state): PersistedSettings => ({
         baseUrl: state.baseUrl,
         defaultSource: state.defaultSource,
@@ -60,8 +60,8 @@ export const useSettingsStore = create<SettingsState>()(
         if (version < 1) {
           state.defaultSource = "";
         }
-        if (version < 2) {
-          state.concurrency = 5;
+        if (version < 3) {
+          state.concurrency = 10;
         }
         return state as PersistedSettings;
       },

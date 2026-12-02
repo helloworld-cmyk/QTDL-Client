@@ -7,6 +7,8 @@ import { useSettingsStore } from "@/store/settings";
 import { useSentinel } from "@/hooks/useSentinel";
 import { formatBytes, todayIso } from "@/lib/format";
 import { detectFile, isIsoDate, type FileDetection } from "@/lib/detect";
+import { pickedBytes, type PickedFile } from "@/lib/picked";
+import { isUsgsWorkspace, uploadUsgsBundle, validateUsgsWorkspace } from "@/lib/usgsBundle";
 import { cn } from "@/lib/cn";
 import { Button, Card, CardHeader, IconButton } from "@/components/ui";
 import { DropZone } from "@/components/DropZone";
@@ -88,13 +90,22 @@ export function UploaderCard() {
   const [files, setFiles] = useState<ReviewFile[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [visible, setVisible] = useState(PAGE_SIZE);
+  const [workspace, setWorkspace] = useState<PickedFile[] | null>(null);
+  const [workspaceValid, setWorkspaceValid] = useState(false);
+  const [workspaceMessage, setWorkspaceMessage] = useState("");
+  const [workspaceError, setWorkspaceError] = useState("");
+  const [workspaceProgress, setWorkspaceProgress] = useState<number | null>(null);
+  const [workspaceBusy, setWorkspaceBusy] = useState(false);
 
   const ready = files.filter((item) => statusOf(item) === "ready");
   const needsSource = files.filter((item) => statusOf(item) === "needs-source").length;
   const needsDate = files.filter((item) => statusOf(item) === "needs-date").length;
   const blocked = files.filter((item) => statusOf(item) === "blocked").length;
   const problems = files.length - ready.length;
-  const canUpload = files.length > 0 && problems === 0;
+  const workspaceReady = workspace !== null && workspaceValid && !workspaceBusy;
+  const canUpload =
+    (workspaceReady || (files.length > 0 && problems === 0)) &&
+    (files.length === 0 || problems === 0);
 
   const shown = files.slice(0, Math.min(visible, files.length));
   const hasMore = visible < files.length;
@@ -126,11 +137,26 @@ export function UploaderCard() {
     });
   }, [files]);
 
-  const addFiles = async (incoming: File[]) => {
+  const addFiles = async (incoming: PickedFile[]) => {
     if (!incoming.length) return;
+    if (isUsgsWorkspace(incoming)) {
+      const check = validateUsgsWorkspace(incoming);
+      setWorkspace(incoming);
+      setWorkspaceValid(check.ok);
+      setWorkspaceError(check.ok ? "" : check.message);
+      setWorkspaceProgress(null);
+      setWorkspaceMessage(
+        check.message ||
+          `USGS workspace · ${incoming.length} files · ${formatBytes(
+            pickedBytes(incoming),
+          )} · ingest ${todayIso()}`,
+      );
+      return;
+    }
     const fallback = useSettingsStore.getState().defaultSource;
     const prepared: ReviewFile[] = [];
-    for (const file of incoming) {
+    for (const picked of incoming) {
+      const file = picked.file;
       const detection = await detectFile(file, fallback);
       let sizeError: string | undefined;
       if (file.size === 0) sizeError = "Empty file";
@@ -163,7 +189,18 @@ export function UploaderCard() {
   const removeFile = (id: string) =>
     setFiles((previous) => previous.filter((item) => item.id !== id));
 
-  const clearAll = () => setFiles([]);
+  const clearWorkspace = () => {
+    setWorkspace(null);
+    setWorkspaceValid(false);
+    setWorkspaceError("");
+    setWorkspaceMessage("");
+    setWorkspaceProgress(null);
+  };
+
+  const clearAll = () => {
+    setFiles([]);
+    clearWorkspace();
+  };
 
   const applyFallbackSource = () => {
     if (!fallbackSource) return;
@@ -181,27 +218,60 @@ export function UploaderCard() {
       ),
     );
 
-  const uploadAll = () => {
+  const uploadAll = async () => {
     if (!canUpload) return;
-    enqueue(
-      ready.map((item) => ({
-        file: item.file,
-        source: item.source as Source,
-        sourceDate: item.sourceDate,
-        datasetKey: item.datasetKey,
-        product: item.product,
-        hour: item.hour,
-      })),
-    );
-    setFiles([]);
     setConfirming(false);
+    if (workspace) {
+      setWorkspaceBusy(true);
+      setWorkspaceProgress(0);
+      setWorkspaceError("");
+      try {
+        await uploadUsgsBundle(workspace, {
+          onProgress: ({ percent, label }) => {
+            setWorkspaceProgress(percent);
+            setWorkspaceMessage(label);
+          },
+        });
+        setWorkspace(null);
+        setWorkspaceValid(false);
+        setWorkspaceMessage("");
+        setWorkspaceProgress(null);
+      } catch (error) {
+        setWorkspaceError(error instanceof Error ? error.message : "USGS workspace upload failed");
+      } finally {
+        setWorkspaceBusy(false);
+      }
+    }
+    if (ready.length) {
+      enqueue(
+        ready.map((item) => ({
+          file: item.file,
+          source: item.source as Source,
+          sourceDate: item.sourceDate,
+          datasetKey: item.datasetKey,
+          product: item.product,
+          hour: item.hour,
+        })),
+      );
+      setFiles([]);
+    }
   };
 
-  const subtitle = files.length
-    ? `${files.length} file${files.length === 1 ? "" : "s"} · ${ready.length} ready${
-        problems ? ` · ${problems} need attention` : ""
-      }`
-    : "Source, product and date are detected automatically — NLDAS/USDM from the filename, NOAA from the latest row, USGS from its crawl metadata";
+  const subtitle =
+    files.length || workspace
+      ? [
+          files.length
+            ? `${files.length} file${files.length === 1 ? "" : "s"} · ${ready.length} ready`
+            : "",
+          workspace ? "USGS workspace bundle" : "",
+          problems ? `${problems} need attention` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "Source and date are detected automatically — NLDAS/USDM from the filename, NOAA uses today's ingest date, USGS from its crawl metadata";
+
+  const confirmFiles = ready.length + (workspace ? workspace.length : 0);
+  const confirmSources = groups.length + (workspace ? 1 : 0);
 
   return (
     <Card className="flex max-h-[calc(100vh_-_9rem)] flex-col">
@@ -210,7 +280,7 @@ export function UploaderCard() {
         subtitle={subtitle}
         icon={<UploadCloudIcon className="h-4 w-4" />}
         actions={
-          files.length ? (
+          files.length || workspace ? (
             <Button variant="ghost" onClick={clearAll} title="Remove every file from the review list">
               <TrashIcon className="h-4 w-4" />
               <span className="hidden sm:inline">Clear all</span>
@@ -222,7 +292,39 @@ export function UploaderCard() {
       <div className="flex min-h-0 flex-1 flex-col gap-4 p-4">
         <DropZone onFiles={addFiles} />
 
-        {files.length === 0 ? (
+        {workspace ? (
+          <div className="shrink-0 rounded-lg border border-border bg-surface-2/50 px-3 py-2">
+            <div className="flex items-start gap-2">
+              <FileTextIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">USGS workspace bundle</p>
+                <p className="truncate text-xs text-muted-foreground" title={workspaceMessage}>
+                  {workspaceMessage}
+                </p>
+                {workspaceError ? (
+                  <p className="text-xs text-danger">{workspaceError}</p>
+                ) : null}
+                {workspaceBusy ? (
+                  <div className="mt-1 h-1 w-full overflow-hidden rounded bg-surface">
+                    <div
+                      className="h-full bg-accent transition-[width]"
+                      style={{ width: `${workspaceProgress ?? 0}%` }}
+                    />
+                  </div>
+                ) : null}
+              </div>
+              <IconButton
+                label="Remove USGS workspace"
+                onClick={clearWorkspace}
+                disabled={workspaceBusy}
+              >
+                <XIcon className="h-4 w-4" />
+              </IconButton>
+            </div>
+          </div>
+        ) : null}
+
+        {files.length === 0 && !workspace ? (
           <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
             <InfoIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
@@ -359,11 +461,13 @@ export function UploaderCard() {
                 <Button
                   variant="primary"
                   onClick={() => setConfirming(true)}
-                  disabled={!canUpload}
+                  disabled={!canUpload || workspaceBusy}
                   title={canUpload ? "Review and confirm" : "Fix or remove files first"}
                 >
                   <UploadCloudIcon className="h-4 w-4" />
-                  Upload {ready.length} file{ready.length === 1 ? "" : "s"}
+                  {workspace && ready.length === 0
+                    ? "Upload workspace"
+                    : `Upload ${ready.length} file${ready.length === 1 ? "" : "s"}`}
                 </Button>
               </div>
             </div>
@@ -401,17 +505,30 @@ export function UploaderCard() {
                 <span>
                   You are about to send{" "}
                   <span className="font-medium text-foreground">
-                    {ready.length} file{ready.length === 1 ? "" : "s"}
+                    {confirmFiles} file{confirmFiles === 1 ? "" : "s"}
                   </span>{" "}
                   to{" "}
                   <span className="font-medium text-foreground">
-                    {groups.length} data source{groups.length === 1 ? "" : "s"}
+                    {confirmSources} data source{confirmSources === 1 ? "" : "s"}
                   </span>
                   . Each file keeps its own source and observation date.
                 </span>
               </p>
 
               <ul className="space-y-1.5">
+                {workspace ? (
+                  <li className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface-2/60 px-3 py-2 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-mono font-medium text-foreground">usgs workspace</p>
+                      <p className="truncate text-muted-foreground">bundle · ingest {todayIso()}</p>
+                    </div>
+                    <span className="shrink-0 text-right text-muted-foreground">
+                      {workspace.length} files
+                      <br />
+                      {formatBytes(pickedBytes(workspace))}
+                    </span>
+                  </li>
+                ) : null}
                 {groups.map((group) => (
                   <li
                     key={group.source}
@@ -439,8 +556,12 @@ export function UploaderCard() {
               <p className="text-xs text-muted-foreground">
                 Dataset keys fall back to each filename; the server derives{" "}
                 <span className="font-mono">product</span>/
-                <span className="font-mono">observation_time</span> from the filename. NOAA dates
-                come from the latest row of each file, and USGS dates from its crawl metadata.
+                <span className="font-mono">observation_time</span> from the filename. NOAA files
+                share one ingest date (today by default) so a whole crawl lands in one snapshot. A
+                USGS workspace is sent as one bundle (16 MiB parts + manifest) so its{" "}
+                <span className="font-mono">grid_huc_inputs/</span>,{" "}
+                <span className="font-mono">raw/</span> and{" "}
+                <span className="font-mono">normalized/</span> layout is preserved.
               </p>
             </div>
 

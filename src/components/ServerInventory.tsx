@@ -23,7 +23,11 @@ export function ServerInventory() {
 
   const query = useServerUploads(filter);
   const pages = query.data?.pages ?? [];
-  const items = pages.flatMap((page) => page.items);
+  const byFileId = new Map<string, (typeof pages)[number]["items"][number]>();
+  for (const meta of pages.flatMap((page) => page.items)) {
+    if (!byFileId.has(meta.file_id)) byFileId.set(meta.file_id, meta);
+  }
+  const items = [...byFileId.values()];
   const total = pages[0]?.total ?? items.length;
   const totalBytes = items.reduce((sum, meta) => sum + (meta.size_bytes ?? 0), 0);
   const error = query.error ? toApiError(query.error) : null;
