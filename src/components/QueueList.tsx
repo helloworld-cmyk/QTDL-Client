@@ -40,74 +40,75 @@ export function QueueList() {
     : "No files queued yet";
 
   return (
-    <Card>
+    <Card className="flex max-h-[calc(100vh_-_9rem)] flex-col">
       <CardHeader
         title="Upload queue"
         subtitle={subtitle}
         icon={<ServerIcon className="h-4 w-4" />}
-        actions={
-          items.length ? (
-            <>
-              <Button
-                variant="ghost"
-                onClick={() => setPaused(!isPaused)}
-                title={isPaused ? "Resume uploads" : "Pause new uploads"}
-              >
-                {isPaused ? <PlayIcon className="h-4 w-4" /> : <PauseIcon className="h-4 w-4" />}
-                <span className="hidden sm:inline">{isPaused ? "Resume" : "Pause"}</span>
-              </Button>
-              <Button
-                variant="ghost"
-                onClick={retryFailed}
-                disabled={!failed}
-                title="Retry every failed upload"
-              >
-                <RefreshIcon className="h-4 w-4" />
-                <span className="hidden sm:inline">
-                  Retry failed{failed ? ` (${failed})` : ""}
-                </span>
-              </Button>
-              <Button
-                variant="ghost"
-                onClick={clearSucceeded}
-                disabled={!succeeded}
-                title="Remove verified files from the queue"
-              >
-                <TrashIcon className="h-4 w-4" />
-                <span className="hidden sm:inline">
-                  Remove succeeded{succeeded ? ` (${succeeded})` : ""}
-                </span>
-              </Button>
-            </>
-          ) : null
-        }
       />
 
-      {items.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 px-6 py-12 text-center text-sm text-muted-foreground">
-          <ServerIcon className="h-8 w-8 text-border-strong" />
-          <p>Files you add appear here with live progress and verification results.</p>
-        </div>
-      ) : (
-        <>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {items.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 px-6 py-12 text-center text-sm text-muted-foreground">
+            <ServerIcon className="h-8 w-8 text-border-strong" />
+            <p>Files you add appear here with live progress and verification results.</p>
+          </div>
+        ) : (
           <ul className="space-y-2 p-3">
             {shown.map((item) => (
               <UploadRow key={item.id} item={item} />
             ))}
             {hasMore ? <li ref={sentinelRef} aria-hidden="true" className="h-px" /> : null}
           </ul>
-          {hasMore ? (
-            <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-2.5">
-              <p className="text-xs text-muted-foreground">
-                Showing {shown.length} of {items.length} files.
-              </p>
+        )}
+      </div>
+
+      {items.length ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-3 py-2.5">
+          <p className="text-xs text-muted-foreground">
+            {hasMore
+              ? `Showing ${shown.length} of ${items.length} files.`
+              : `${items.length} file${items.length === 1 ? "" : "s"}.`}
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {hasMore ? (
               <Button variant="secondary" onClick={showMore}>
                 Show more
               </Button>
-            </div>
-          ) : null}
-        </>
-      )}
+            ) : null}
+            <Button
+              variant="ghost"
+              onClick={() => setPaused(!isPaused)}
+              title={isPaused ? "Resume uploads" : "Pause new uploads"}
+            >
+              {isPaused ? <PlayIcon className="h-4 w-4" /> : <PauseIcon className="h-4 w-4" />}
+              <span className="hidden sm:inline">{isPaused ? "Resume" : "Pause"}</span>
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={retryFailed}
+              disabled={!failed}
+              title="Retry every failed upload"
+            >
+              <RefreshIcon className="h-4 w-4" />
+              <span className="hidden sm:inline">
+                Retry failed{failed ? ` (${failed})` : ""}
+              </span>
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={clearSucceeded}
+              disabled={!succeeded}
+              title="Remove verified files from the queue"
+            >
+              <TrashIcon className="h-4 w-4" />
+              <span className="hidden sm:inline">
+                Remove succeeded{succeeded ? ` (${succeeded})` : ""}
+              </span>
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </Card>
   );
 }

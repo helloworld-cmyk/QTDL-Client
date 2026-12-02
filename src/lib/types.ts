@@ -43,6 +43,10 @@ export interface QueueItem {
   source: Source;
   sourceDate: string;
   datasetKey: string;
+  /** NLDAS product inferred from the filename, for display only. */
+  product?: string | null;
+  /** NLDAS observation hour (UTC) inferred from the filename, for display only. */
+  hour?: string | null;
   status: QueueStatus;
   progress: number;
   loadedBytes: number;

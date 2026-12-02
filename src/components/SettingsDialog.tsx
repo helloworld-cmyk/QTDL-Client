@@ -11,12 +11,10 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
     baseUrl,
     apiKey,
     defaultSource,
-    defaultDatasetKey,
     concurrency,
     setBaseUrl,
     setApiKey,
     setDefaultSource,
-    setDefaultDatasetKey,
     setConcurrency,
   } = useSettingsStore();
 
@@ -101,7 +99,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className={labelClass} htmlFor="settings-source">
-                Default source
+                Fallback source
               </label>
               <select
                 id="settings-source"
@@ -111,13 +109,16 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
                   setDefaultSource(event.target.value as SourceSelection)
                 }
               >
-                <option value="">No default — choose per upload</option>
+                <option value="">None — flag undetected files</option>
                 {SOURCES.map((source) => (
                   <option key={source} value={source}>
                     {source}
                   </option>
                 ))}
               </select>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                Used only when a filename cannot be recognised; recognised files always win.
+              </p>
             </div>
             <div>
               <label className={labelClass} htmlFor="settings-concurrency">
@@ -128,27 +129,18 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
                 className={inputClass}
                 type="number"
                 min={1}
-                max={4}
+                max={5}
                 value={concurrency}
                 onChange={(event) => setConcurrency(Number(event.target.value))}
               />
             </div>
           </div>
 
-          <div>
-            <label className={labelClass} htmlFor="settings-dataset-key">
-              Default dataset key (optional)
-            </label>
-            <input
-              id="settings-dataset-key"
-              className={inputClass}
-              value={defaultDatasetKey}
-              placeholder="e.g. usdm/demo — falls back to the filename when empty"
-              onChange={(event) => setDefaultDatasetKey(event.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </div>
+          <p className="text-xs text-muted-foreground">
+            Dataset keys are taken from each filename. The server derives the NLDAS{" "}
+            <span className="font-mono">product</span> and observation time from the filename, so no
+            extra fields are sent.
+          </p>
         </div>
 
         <div className="flex justify-end border-t border-border px-5 py-3.5">

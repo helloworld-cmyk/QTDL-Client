@@ -8,16 +8,23 @@ const controllers = new Map<string, AbortController>();
 let sequence = 0;
 const makeId = () => `q_${Date.now().toString(36)}_${(sequence++).toString(36)}`;
 
-export interface EnqueueOptions {
+/**
+ * One unit of work. Each file carries its own source/date/dataset_key because the v2
+ * layout is per-observation-time (a folder of NLDAS hours spans many dates and products).
+ */
+export interface EnqueueItem {
+  file: File;
   source: Source;
   sourceDate: string;
   datasetKey?: string;
+  product?: string | null;
+  hour?: string | null;
 }
 
 interface QueueState {
   items: QueueItem[];
   isPaused: boolean;
-  enqueue: (files: File[], options: EnqueueOptions) => void;
+  enqueue: (items: EnqueueItem[]) => void;
   retry: (id: string) => void;
   retryFailed: () => void;
   cancel: (id: string) => void;
@@ -113,19 +120,21 @@ export const useQueueStore = create<QueueState>((set, get) => {
   return {
     items: [],
     isPaused: false,
-    enqueue: (files, options) => {
-      if (!files.length) return;
+    enqueue: (incoming) => {
+      if (!incoming.length) return;
       const now = Date.now();
-      const created: QueueItem[] = files.map((file) => ({
+      const created: QueueItem[] = incoming.map((entry) => ({
         id: makeId(),
-        file,
-        source: options.source,
-        sourceDate: options.sourceDate,
-        datasetKey: options.datasetKey?.trim() ?? "",
+        file: entry.file,
+        source: entry.source,
+        sourceDate: entry.sourceDate,
+        datasetKey: entry.datasetKey?.trim() ?? "",
+        product: entry.product ?? null,
+        hour: entry.hour ?? null,
         status: "queued",
         progress: 0,
         loadedBytes: 0,
-        totalBytes: file.size,
+        totalBytes: entry.file.size,
         createdAt: now,
       }));
       set((state) => ({ items: [...created, ...state.items] }));

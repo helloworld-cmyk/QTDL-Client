@@ -73,7 +73,9 @@ export function UploadRow({ item }: { item: QueueItem }) {
           </div>
 
           <p className="mt-0.5 truncate text-xs text-muted-foreground">
-            <span className="font-mono">{item.source}</span> · {item.sourceDate} ·{" "}
+            <span className="font-mono">{item.source}</span> · {item.sourceDate}
+            {item.product ? ` · ${item.product.toUpperCase()}` : ""}
+            {item.hour ? ` · ${item.hour}:00Z` : ""} ·{" "}
             <span className="font-mono">{item.datasetKey || "auto key"}</span> ·{" "}
             {formatBytes(item.file.size)}
           </p>
