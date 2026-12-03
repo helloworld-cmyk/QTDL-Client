@@ -2,7 +2,7 @@
 
 import { useRef, useState, type DragEvent } from "react";
 import { cn } from "@/lib/cn";
-import type { PickedFile } from "@/lib/picked";
+import { excludeIgnored, isIgnoredName, type PickedFile } from "@/lib/picked";
 import { FolderIcon, UploadCloudIcon } from "@/components/icons";
 
 type IterableDirectoryHandle = FileSystemDirectoryHandle & {
@@ -31,6 +31,7 @@ async function collectFromHandle(
   prefix = "",
 ): Promise<void> {
   for await (const entry of handle.values()) {
+    if (isIgnoredName(entry.name)) continue;
     const path = prefix ? `${prefix}/${entry.name}` : entry.name;
     if (entry.kind === "file") out.push({ file: await entry.getFile(), path });
     else await collectFromHandle(entry, out, path);
@@ -61,6 +62,7 @@ async function collectFromEntry(
   out: PickedFile[],
   prefix: string,
 ): Promise<void> {
+  if (isIgnoredName(entry.name)) return;
   const path = prefix ? `${prefix}/${entry.name}` : entry.name;
   if (entry.isFile) {
     const file = await new Promise<File | null>((resolve) =>
@@ -112,7 +114,8 @@ export function DropZone({
   const accept = (list: FileList | File[] | null) => {
     const files = list ? Array.from(list) : [];
     if (disabled || !files.length) return;
-    onFiles(files.map((file) => ({ file, path: webkitPath(file) })));
+    const picked = excludeIgnored(files.map((file) => ({ file, path: webkitPath(file) })));
+    if (picked.length) onFiles(picked);
   };
 
   const open = (ref: typeof fileInputRef) => {

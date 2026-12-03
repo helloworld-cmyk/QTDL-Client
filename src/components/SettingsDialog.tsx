@@ -129,7 +129,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
                 className={inputClass}
                 type="number"
                 min={1}
-                max={10}
+                max={100}
                 value={concurrency}
                 onChange={(event) => setConcurrency(Number(event.target.value))}
               />

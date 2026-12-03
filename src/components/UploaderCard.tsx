@@ -7,8 +7,14 @@ import { useSettingsStore } from "@/store/settings";
 import { useSentinel } from "@/hooks/useSentinel";
 import { formatBytes, todayIso } from "@/lib/format";
 import { detectFile, isIsoDate, type FileDetection } from "@/lib/detect";
-import { pickedBytes, type PickedFile } from "@/lib/picked";
-import { isUsgsWorkspace, uploadUsgsBundle, validateUsgsWorkspace } from "@/lib/usgsBundle";
+import type { PickedFile } from "@/lib/picked";
+import {
+  isUsgsWorkspace,
+  looksLikeUsgsWorkspace,
+  summarizeUsgsWorkspace,
+  uploadUsgsBundle,
+  validateUsgsWorkspace,
+} from "@/lib/usgsBundle";
 import { cn } from "@/lib/cn";
 import { Button, Card, CardHeader, IconButton } from "@/components/ui";
 import { DropZone } from "@/components/DropZone";
@@ -102,10 +108,13 @@ export function UploaderCard() {
   const needsDate = files.filter((item) => statusOf(item) === "needs-date").length;
   const blocked = files.filter((item) => statusOf(item) === "blocked").length;
   const problems = files.length - ready.length;
-  const workspaceReady = workspace !== null && workspaceValid && !workspaceBusy;
   const canUpload =
-    (workspaceReady || (files.length > 0 && problems === 0)) &&
+    (workspace ? workspaceValid && !workspaceBusy : files.length > 0 && problems === 0) &&
     (files.length === 0 || problems === 0);
+  const workspaceSummary = useMemo(
+    () => (workspace ? summarizeUsgsWorkspace(workspace) : null),
+    [workspace],
+  );
 
   const shown = files.slice(0, Math.min(visible, files.length));
   const hasMore = visible < files.length;
@@ -141,15 +150,29 @@ export function UploaderCard() {
     if (!incoming.length) return;
     if (isUsgsWorkspace(incoming)) {
       const check = validateUsgsWorkspace(incoming);
+      const summary = summarizeUsgsWorkspace(incoming);
       setWorkspace(incoming);
       setWorkspaceValid(check.ok);
       setWorkspaceError(check.ok ? "" : check.message);
       setWorkspaceProgress(null);
       setWorkspaceMessage(
         check.message ||
-          `USGS workspace · ${incoming.length} files · ${formatBytes(
-            pickedBytes(incoming),
+          `USGS workspace · ${summary.fileCount} files · ${formatBytes(
+            summary.totalBytes,
           )} · ingest ${todayIso()}`,
+      );
+      return;
+    }
+    if (looksLikeUsgsWorkspace(incoming)) {
+      const summary = summarizeUsgsWorkspace(incoming);
+      setWorkspace(incoming);
+      setWorkspaceValid(false);
+      setWorkspaceProgress(null);
+      setWorkspaceError(
+        "This looks like part of a USGS workspace. Choose the root folder that contains checkpoint.sqlite and catalog.json at the top level.",
+      );
+      setWorkspaceMessage(
+        `USGS workspace · ${summary.fileCount} files · ${formatBytes(summary.totalBytes)}`,
       );
       return;
     }
@@ -270,7 +293,7 @@ export function UploaderCard() {
           .join(" · ")
       : "Source and date are detected automatically — NLDAS/USDM from the filename, NOAA uses today's ingest date, USGS from its crawl metadata";
 
-  const confirmFiles = ready.length + (workspace ? workspace.length : 0);
+  const confirmFiles = ready.length + (workspaceSummary?.fileCount ?? 0);
   const confirmSources = groups.length + (workspace ? 1 : 0);
 
   return (
@@ -523,9 +546,9 @@ export function UploaderCard() {
                       <p className="truncate text-muted-foreground">bundle · ingest {todayIso()}</p>
                     </div>
                     <span className="shrink-0 text-right text-muted-foreground">
-                      {workspace.length} files
+                      {workspaceSummary?.fileCount ?? 0} files
                       <br />
-                      {formatBytes(pickedBytes(workspace))}
+                      {formatBytes(workspaceSummary?.totalBytes ?? 0)}
                     </span>
                   </li>
                 ) : null}

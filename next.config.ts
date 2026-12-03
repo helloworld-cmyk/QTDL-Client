@@ -13,6 +13,9 @@ const proxyTargets = ["/livez", "/readyz", "/health", "/upload", "/uploads"];
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    proxyClientMaxBodySize: "24mb",
+  },
   async rewrites() {
     return proxyTargets.map((path) => ({
       source: path,
