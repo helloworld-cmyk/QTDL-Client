@@ -1,6 +1,5 @@
 import { create } from "zustand";
 import { toApiError, uploadDataset } from "@/lib/api";
-import { queryClient } from "@/lib/queryClient";
 import type { QueueItem, QueueStatus, Source } from "@/lib/types";
 import { useSettingsStore } from "@/store/settings";
 
@@ -82,7 +81,6 @@ export const useQueueStore = create<QueueState>((set, get) => {
         response,
         finishedAt: Date.now(),
       });
-      void queryClient.invalidateQueries({ queryKey: ["uploads"] });
     } catch (error) {
       if (controller.signal.aborted) {
         patch(id, { status: "cancelled", finishedAt: Date.now() });

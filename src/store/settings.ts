@@ -42,7 +42,7 @@ export const useSettingsStore = create<SettingsState>()(
       setApiKey: (apiKey) => set({ apiKey }),
       setDefaultSource: (defaultSource) => set({ defaultSource }),
       setConcurrency: (concurrency) =>
-        set({ concurrency: Math.min(10, Math.max(1, Math.round(concurrency) || 1)) }),
+        set({ concurrency: Math.min(100, Math.max(1, Math.round(concurrency) || 1)) }),
       markHydrated: () => set({ hasHydrated: true }),
     }),
     {
